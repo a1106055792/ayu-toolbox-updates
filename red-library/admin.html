@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>阿尤红色书库 · 管理</title>
+<style>
+:root { --bg:#f6f1e7; --card:#fffdf8; --ink:#3d3225; --sub:#8a7b66; --line:#e3d9c8; --accent:#8a6a3b; --danger:#b4432f; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family: "Microsoft YaHei", "PingFang SC", serif; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 18px 60px; }
+h1 { font-size: 22px; margin: 0 0 6px; }
+.sub { color: var(--sub); font-size: 13px; margin-bottom: 18px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+label { display:block; font-size: 13px; margin: 10px 0 4px; color: var(--sub); }
+input, textarea, select { width:100%; padding: 9px 11px; border:1px solid var(--line); border-radius: 8px; background:#fff; font-size:14px; font-family: inherit; }
+textarea { min-height: 74px; resize: vertical; }
+button { margin-top: 12px; background: var(--accent); color:#fff; border:0; border-radius: 8px; padding: 10px 18px; font-size:14px; cursor:pointer; }
+button.ghost { background: transparent; color: var(--accent); border:1px solid var(--accent); }
+button.danger { background: transparent; color: var(--danger); border:1px solid var(--danger); margin:0; padding:6px 12px; }
+.row { display:flex; gap:12px; flex-wrap: wrap; }
+.row > * { flex:1 1 220px; }
+.book { display:flex; gap:14px; padding: 14px 0; border-top:1px solid var(--line); }
+.book:first-child { border-top:0; }
+.cover { width:72px; height:100px; border-radius:6px; background:#eee6d6; object-fit:cover; flex:0 0 auto; }
+.meta { flex:1 1 auto; min-width:0; }
+.title { font-size:15px; font-weight:600; margin:2px 0 4px; }
+.summary { font-size:13px; color:var(--sub); line-height:1.5; max-height:42px; overflow:hidden; }
+.badge { display:inline-block; font-size:11px; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:1px 8px; margin-right:6px; }
+.msg { font-size:13px; margin-top:10px; white-space:pre-wrap; }
+.ok { color:#2f7a4d; } .err { color:var(--danger); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>阿尤红色书库 · 管理</h1>
+  <div class="sub">只有持有管理令牌的人能上传/删除；读者端只能浏览与下载。</div>
+
+  <div class="card">
+    <label>管理令牌</label>
+    <input id="token" type="password" placeholder="服务启动时的 ADMIN_TOKEN">
+    <button onclick="saveToken()">保存令牌</button>
+    <div id="tokenMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:16px;margin:0 0 4px">上传书籍</h2>
+    <div class="row">
+      <div><label>书名</label><input id="title" placeholder="完整书名"></div>
+      <div><label>分类</label><input id="category" placeholder="如：理论 / 历史 / 文学"></div>
+    </div>
+    <label>内容摘要</label><textarea id="summary" placeholder="给读者看的简介"></textarea>
+    <label>书籍文件（epub / pdf）</label><input id="file" type="file" accept=".epub,.pdf,.mobi,.azw3,.txt">
+    <label>封面（可选；EPUB 未指定时会尝试自动提取）</label><input id="cover" type="file" accept="image/*">
+    <button onclick="upload()">上传</button>
+    <div id="uploadMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:16px;margin:0 0 4px">书库</h2>
+    <div class="sub" id="count"></div>
+    <div id="list"></div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+function token() { return $('token').value.trim() || sessionStorage.getItem('ayu_token') || ''; }
+function saveToken() {
+  sessionStorage.setItem('ayu_token', $('token').value.trim());
+  $('tokenMsg').className = 'msg ok';
+  $('tokenMsg').textContent = '已保存到本次浏览器会话';
+}
+window.onload = () => { $('token').value = sessionStorage.getItem('ayu_token') || ''; loadList(); };
+
+async function loadList() {
+  const res = await fetch('/api/books');
+  const data = await res.json();
+  const books = data.books || [];
+  $('count').textContent = books.length + ' 本';
+  $('list').innerHTML = books.map(b => `
+    <div class="book">
+      ${b.cover ? `<img class="cover" src="/api/books/${b.id}/cover?t=${Date.now()}">` : '<div class="cover"></div>'}
+      <div class="meta">
+        <div class="title">${esc(b.title)}</div>
+        <div><span class="badge">${esc(b.format || '')}</span><span class="badge">${fmtSize(b.size)}</span></div>
+        <div class="summary">${esc(b.summary || '')}</div>
+      </div>
+      <div><button class="danger" onclick="removeBook('${b.id}')">删除</button></div>
+    </div>`).join('');
+}
+
+function esc(s) { return String(s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function fmtSize(n) { n = n || 0; return n > 1048576 ? (n/1048576).toFixed(1) + ' MB' : Math.round(n/1024) + ' KB'; }
+
+async function upload() {
+  const t = token();
+  if (!t) { return msg('uploadMsg', '请先保存管理令牌', true); }
+  const file = $('file').files[0];
+  if (!file) { return msg('uploadMsg', '请选择书籍文件', true); }
+  if (!$('title').value.trim()) { return msg('uploadMsg', '请填写书名', true); }
+  const form = new FormData();
+  form.append('file', file);
+  form.append('title', $('title').value.trim());
+  form.append('summary', $('summary').value.trim());
+  form.append('category', $('category').value.trim());
+  const cover = $('cover').files[0];
+  if (cover) form.append('cover', cover);
+  msg('uploadMsg', '上传中…');
+  try {
+    const res = await fetch('/admin/api/upload', { method: 'POST', body: form, headers: { 'X-Admin-Token': t } });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '上传失败');
+    msg('uploadMsg', '上传成功：' + data.book.title, false);
+    $('file').value = ''; $('cover').value = ''; $('title').value = ''; $('summary').value = '';
+    loadList();
+  } catch (e) {
+    msg('uploadMsg', e.message, true);
+  }
+}
+
+async function removeBook(id) {
+  if (!confirm('确定删除这本书？本地文件也会删除。')) return;
+  const res = await fetch('/admin/api/books/' + id, {
+    method: 'DELETE', headers: { 'X-Admin-Token': token() }
+  });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || '删除失败'); return; }
+  loadList();
+}
+
+function msg(id, text, error) {
+  const el = $(id);
+  el.className = 'msg ' + (error ? 'err' : 'ok');
+  el.textContent = text;
+}
+</script>
+</body>
+</html>
