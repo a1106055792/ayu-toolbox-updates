@@ -1,3 +1,16 @@
 {
-  "books": []
+  "books": [
+    {
+      "id": "26d5c2058571",
+      "title": "红色书库链路测试",
+      "summary": "用于验证 GitHub 静态书库浏览与下载，验证完可删除",
+      "category": "测试",
+      "format": "epub",
+      "size": 1428,
+      "cover": false,
+      "createdAt": 1796414516,
+      "downloadUrl": "books/26d5c2058571.epub",
+      "coverUrl": ""
+    }
+  ]
 }
