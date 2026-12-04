@@ -39,6 +39,35 @@ EPUB 未指定封面时，服务端会尝试从 EPUB 的 `cover-image` 自动提
 - `GET /download/{id}?t=token` — 下载。token 10 分钟有效；响应文件名是随机 UUID，不含书名
 - `POST /admin/api/upload` — 管理上传（`X-Admin-Token`）
 - `DELETE /admin/api/books/{id}` — 管理删除
+- `GET /books.json` / `GET /covers/<id>.<ext>` / `GET /books/<id>.<ext>` — 公开静态模式（无需 token，供 GitHub 托管与 App 默认地址使用）
+
+## GitHub 静态托管（App 默认模式）
+
+App 内置地址：
+
+```
+https://gh-proxy.com/https://raw.githubusercontent.com/a1106055792/ayu-toolbox-updates/main/red-library
+```
+
+上传完书后，把数据和代码同步到公开仓库：
+
+```bash
+# 在本目录
+python scripts/sync_to_github.py            # 推送书单/封面/书籍 + 服务端代码
+python scripts/sync_to_github.py --dry-run  # 只看会传什么
+```
+
+同步后结构：
+
+```
+red-library/
+  books.json          # 书单（downloadUrl / coverUrl 相对路径）
+  books/<id>.<ext>    # 书籍
+  covers/<id><ext>    # 封面
+  server.py / admin.html / scripts/
+```
+
+限制：GitHub 单文件 100MB（脚本在 >95MB 时跳过并提示）；公开仓库意味着书名和文件公开。
 
 ## 部署建议
 

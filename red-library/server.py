@@ -126,6 +126,21 @@ def find_book(index, book_id):
     return None
 
 
+def static_book(item):
+    """静态托管清单：本地服务与 GitHub 静态目录共用同一套字段。"""
+    bid = item.get("id")
+    fmt = (item.get("format") or "bin").lstrip(".")
+    data = public_book(item)
+    data["downloadUrl"] = "books/%s.%s" % (bid, fmt)
+    cover = item.get("cover")
+    if cover:
+        cext = os.path.splitext(cover)[1].lower() or ".jpg"
+        data["coverUrl"] = "covers/%s%s" % (bid, cext)
+    else:
+        data["coverUrl"] = ""
+    return data
+
+
 def decode_text(raw):
     """表单字段可能是 UTF-8（浏览器）或 GBK（Windows curl），两者都兼容。"""
     if raw is None:
@@ -217,6 +232,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_file(self, path, ctype, download_name=None):
+        size = os.path.getsize(path)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        if download_name:
+            self.send_header("Content-Disposition",
+                             'attachment; filename="%s"' % download_name)
+        self.end_headers()
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(256 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
     def _text(self, code, text, ctype="text/plain; charset=utf-8"):
         body = text.encode("utf-8")
         self.send_response(code)
@@ -244,6 +276,47 @@ class Handler(BaseHTTPRequestHandler):
                            "text/html; charset=utf-8")
             else:
                 self._text(404, "admin.html not found")
+            return
+
+        if path == "/books.json":
+            q = (query.get("q") or [""])[0].strip().lower()
+            index = load_index()
+            books = []
+            for item in index.get("books", []):
+                if q and q not in (item.get("title", "") + item.get("summary", "")
+                                   + item.get("category", "")).lower():
+                    continue
+                books.append(static_book(item))
+            self._json(200, {"books": books})
+            return
+
+        m = re.fullmatch(r"/covers/([0-9a-zA-Z]+)(\.[a-zA-Z0-9]+)", path)
+        if m:
+            item = find_book(load_index(), m.group(1))
+            cover = item.get("cover") if item else None
+            if cover and os.path.exists(cover):
+                ctype = "image/png" if cover.lower().endswith(".png") else "image/jpeg"
+                self._send_file(cover, ctype)
+            else:
+                self._text(404, "no cover")
+            return
+
+        m = re.fullmatch(r"/books/([0-9a-zA-Z]+)(\.[a-zA-Z0-9]+)", path)
+        if m:
+            item = find_book(load_index(), m.group(1))
+            fp = item.get("file") if item else None
+            if not fp or not os.path.exists(fp):
+                self._text(404, "file missing")
+                return
+            fmt = (item.get("format") or "").lower()
+            ctype = {
+                "epub": "application/epub+zip",
+                "pdf": "application/pdf",
+                "mobi": "application/x-mobipocket-ebook",
+                "azw3": "application/vnd.amazon.ebook",
+                "txt": "text/plain; charset=utf-8",
+            }.get(fmt, "application/octet-stream")
+            self._send_file(fp, ctype)
             return
 
         if path == "/api/books":
